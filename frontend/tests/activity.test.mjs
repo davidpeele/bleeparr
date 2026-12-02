@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityDefaults, filterActivity, jobActions } from '../src/activityFilters.js';
+import { activityDefaults, filterActivity, jobActions, resolveActivity } from '../src/activityFilters.js';
 const jobs=[{id:1,title:'Silo',status:'failed',result:{error_code:'invalid_media'}},{id:2,title:'The Studio',status:'blocked',result:{error_code:'output_unwritable'}},{id:3,title:'Silo',status:'completed',result:{}},{id:4,title:'Other',status:'retry',result:{}},{id:5,title:'Running',status:'running',result:{error_code:'invalid_media'}}];
 test('filters combine status, action and case-insensitive title without changing order',()=>{
  assert.deepEqual(filterActivity(jobs,{search:' SILO ',status:'failed',action:'search'},true).map(j=>j.id),[1]);
@@ -44,4 +44,25 @@ test('subtitle failures on manager files offer match, and replace only when enab
  assert.deepEqual(jobActions({...failed,kind:undefined},true,true),['retry']);
  assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},true,false),[]);
  assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},false,true),[failed]);
+});
+
+test('later completion resolves old problems across releases while preserving logs and history', () => {
+ const old={id:1,kind:'radarr',item_id:42,title:'Saturday Night',path:'/old.mkv',status:'failed',result:{error:'Original failure'}};
+ const done={...old,id:3,path:'/new.mkv',status:'completed',result:{output_path:'/clean.mkv'}};
+ const entries=[done,{...old,id:4},old,{...old,id:2,status:'review'}];
+ const resolved=resolveActivity(entries);
+ assert.deepEqual(resolved.map(j=>j.status),['completed','failed','resolved','resolved']);
+ assert.equal(resolved[2].result.error,'Original failure');
+ assert.equal(resolved[2].resolved_by,3);
+ assert.deepEqual(jobActions(resolved[2],true),[]);
+ assert.deepEqual(filterActivity(resolved,{...activityDefaults,status:'failed'},true).map(j=>j.id),[4]);
+ assert.equal(old.status,'failed');
+});
+test('resolution requires a later actual completion for the same manager item', () => {
+ const old={id:1,kind:'sonarr',item_id:10,parent_id:2,title:'Same title',status:'blocked'};
+ for (const change of [{item_id:11},{kind:'radarr'},{status:'no_matches'},{status:'review'},{id:0}]) {
+  assert.equal(resolveActivity([old,{...old,id:2,status:'completed',...change}])[0].status,'blocked');
+ }
+ assert.equal(resolveActivity([old,{...old,id:2,status:'completed'}])[0].status,'resolved');
+ assert.equal(resolveActivity([{...old,item_id:0},{...old,id:2,item_id:0,status:'completed'}])[0].status,'blocked');
 });

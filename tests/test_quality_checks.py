@@ -9,6 +9,13 @@ from backend import store, service, output, speech_health
 from test_app import client, job
 
 
+def test_episode_name_as_internal_title_warns_without_holding():
+    data={'format':{'tags':{'title':'The Long Way Home'}}}
+    report=quality.identity(data,2600,{'title':'The Studio','season':1,'episode':2})
+    assert report['status']=='unavailable'
+    assert any('episode title' in warning for warning in report['warnings'])
+
+
 @pytest.mark.parametrize('declared,expected,duration,holds',[
     ('PSArips.com | Ponyo.2008.DUAL-AUDIO.JAP-ENG.1080p',{'title':'Saturday Night','year':2024},6142,True),
     ('Saturday.Night.2024.1080p.BluRay.x264-OFT',{'title':'Saturday Night','year':2024,'runtime_seconds':6540},6545,False),
@@ -17,6 +24,7 @@ from test_app import client, job
     ('The.Actor.2025.WEB',{'title':'The Actor','runtime_seconds':5880},9000,True),
     ('Le.Conformiste.1970',{'title':'The Conformist','year':1970,'aliases':['Le Conformiste']},6500,False),
     ('',{'title':'Example'},600,False),
+    ('Other.Show.S01E02.1080p',{'title':'The Studio','season':1,'episode':2},2600,True),
 ])
 def test_title_year_episode_runtime_and_alternate_names(declared,expected,duration,holds):
     data={'format':{'tags':{'title':declared}}}

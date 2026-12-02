@@ -21,3 +21,19 @@ export function filterActivity(jobs, filters, blocklistEnabled, subtitleReplaceE
     && (!filters.action || jobActions(job, blocklistEnabled, subtitleReplaceEnabled).includes(filters.action))
     && job.title.toLowerCase().includes(filters.search.trim().toLowerCase()));
 }
+
+// Keep attempt history while distinguishing failures superseded by a successful job.
+export function resolveActivity(jobs) {
+  const completed = new Map();
+  const key = job => job.item_id > 0 && ['sonarr', 'radarr'].includes(job.kind)
+    ? `${job.kind}:${job.item_id}` : null;
+  for (const job of jobs) {
+    const identity = key(job);
+    if (identity && job.status === 'completed' && job.id > (completed.get(identity) || 0)) completed.set(identity, job.id);
+  }
+  return jobs.map(job => {
+    const completion = completed.get(key(job));
+    if (!['failed', 'blocked', 'review'].includes(job.status) || !completion || completion <= job.id) return job;
+    return {...job, status: 'resolved', original_status: job.status, resolved_by: completion};
+  });
+}

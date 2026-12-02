@@ -15,7 +15,7 @@ def library(kind):
     cleaned = set()
     for row in records:
         try:
-            if output.matches(row['path'], json.loads(row['signature'])):
+            if output.completion_matches(row['path'], json.loads(row['signature'])):
                 cleaned.add(Path(row['path']))
         except (ValueError, OSError):
             continue

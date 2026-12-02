@@ -7,6 +7,7 @@ import time
 from backend import store
 
 SYNC_LOCK = threading.Lock()
+PLEX_LABEL = 'Profanity Removed'
 
 
 def connect(config):
@@ -63,6 +64,14 @@ def edit_note(server, item, note):
     return updated != summary
 
 
+def ensure_label(item):
+    item.reload()
+    if any(label.tag.casefold() == PLEX_LABEL.casefold() for label in item.labels):
+        return False
+    item.addLabel(PLEX_LABEL)
+    return True
+
+
 def sync(config=None, manual=False):
     config = config or store.settings()
     if not config['plex_enabled']:
@@ -88,8 +97,8 @@ def _sync(config, manual):
         result = json.loads(row['result'])
         if not result.get('success') or result.get('dry_run') or not result.get('output_path'):
             continue
-        from backend.output import matches
-        if result.get('output_signature') and not matches(result['output_path'], result['output_signature']):
+        from backend.output import completion_matches
+        if result.get('output_signature') and not completion_matches(result['output_path'], result['output_signature']):
             continue
         path = mapped_output(result['output_path'], config)
         if not path:
@@ -106,6 +115,7 @@ def _sync(config, manual):
             attempts = 1 if manual else history.get(job_id, {}).get('attempts', 0) + 1
             db.execute('INSERT OR REPLACE INTO plex_updates VALUES (?,?,?,?,?)', (job_id, attempts, now + 300, 'pending', 'Waiting for Plex to index the cleaned output'))
     updated = 0
+    labeled = 0
     matched = set()
     try:
         server = connect(config)
@@ -123,17 +133,20 @@ def _sync(config, manual):
                 if not ids:
                     continue
                 updated += edit_note(server, item, config['plex_note'])
+                labeled += ensure_label(item)
                 matched.update(ids)
                 if section.type == 'show' and config['plex_series_note_enabled']:
                     series[str(item.grandparentRatingKey)] = item
         for episode in series.values():
-            updated += edit_note(server, episode.show(), config['plex_series_note'])
+            show = episode.show()
+            updated += edit_note(server, show, config['plex_series_note'])
+            labeled += ensure_label(show)
         with store.db() as db:
             for job_id in matched:
                 db.execute("UPDATE plex_updates SET status='done', error='' WHERE job_id=?", (job_id,))
-        message = f'Plex: {updated} synopsis update(s); {len(pending) - len(matched)} output(s) awaiting an unambiguous cleaned-file match.'
+        message = f'Plex: {updated} synopsis update(s), {labeled} label(s) added; {len(pending) - len(matched)} output(s) awaiting an unambiguous cleaned-file match.'
         store.event(message)
-        return {'updated': updated, 'waiting': len(pending) - len(matched), 'message': message}
+        return {'updated': updated, 'labeled': labeled, 'waiting': len(pending) - len(matched), 'message': message}
     except Exception:
         # Third-party errors can include URLs/tokens. Never persist or expose their raw text.
         with store.db() as db:

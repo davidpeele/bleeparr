@@ -122,7 +122,7 @@ def claim(max_attempts):
 def finish(job, result, config):
     retryable = result.get('error_code') in {'subtitle_missing', 'timeout', 'busy', 'input_changed', 'input_missing', 'interrupted'}
     if result.get('success'):
-        status = {'no_matches_found': 'no_matches', 'skipped_language': 'skipped'}.get(result.get('outcome'), 'completed')
+        status = {'no_matches_found': 'no_matches', 'skipped_language': 'skipped', 'already_processed': 'skipped'}.get(result.get('outcome'), 'completed')
     elif result.get('error_code') in {'output_unwritable','original_storage_full'}:
         status = 'blocked'
     elif result.get('error_code') in {'muting_review','title_review','subtitle_alignment_review'}:

@@ -1,4 +1,4 @@
-export const processingLabels = { skipped: 'Skipped · non-English audio', blocked: 'Blocked · folder access', processed: 'Has processed files', queued: 'Queued / waiting to retry', running: 'Processing', failed: 'Needs attention', no_matches: 'No matching words found', unprocessed: 'No processing recorded' };
+export const processingLabels = { skipped: 'Skipped', blocked: 'Blocked · folder access', processed: 'Has processed files', queued: 'Queued / waiting to retry', running: 'Processing', failed: 'Needs attention', no_matches: 'No matching words found', unprocessed: 'No processing recorded' };
 export const defaults = { search: '', monitoring: '', processing: '', rating: '', sort: 'name', direction: 'asc', view: 'cards' };
 export function selectItems(items, prefs) {
   const filtered = items.filter(item => item.title.toLowerCase().includes(prefs.search.trim().toLowerCase())

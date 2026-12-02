@@ -15,7 +15,9 @@ class Item:
         self.parent = parent
         self.grandparentRatingKey = parent.ratingKey if parent else None
         self.edits = []
+        self.labels = []
     def reload(self): pass
+    def addLabel(self, tag): self.labels.append(SimpleNamespace(tag=tag))
     def editSummary(self, summary):
         self.edits.append(summary)
         self.summary = summary
@@ -47,7 +49,9 @@ def test_movie_preserves_summary_and_avoids_duplicate_note(setup):
     section(server,[movie])
     assert plex.sync(config)['updated'] == 1
     assert movie.summary == '(Profanity removed by AI) Original synopsis'
+    assert [label.tag for label in movie.labels] == ['Profanity Removed']
     assert plex.sync(config,manual=True)['updated'] == 0
+    assert len(movie.labels) == 1
     assert len(movie.edits) == 1
     with store.db() as db:
         assert db.execute('SELECT status FROM plex_updates').fetchone()[0] == 'done'

@@ -107,8 +107,8 @@ def queue_item(kind, parent_id, config=None):
         if not path.is_file():
             store.event(f'{title}: file is not visible inside Bleeparr; check path mapping')
             continue
-        from backend.output import is_processed
-        if is_processed(path):
+        from backend.output import is_cleaned_copy
+        if is_cleaned_copy(path):
             continue
         stat = path.stat()
         if time.time() - stat.st_mtime < 120:
@@ -231,6 +231,10 @@ def run_job(job, config):
             return {'success':False,'error_code':'original_storage_full','error':str(exc)}
         except (ValueError, OSError) as exc:
             return {'success': False, 'error_code': 'delivery_failed', 'error': str(exc)}
+    # Recheck at execution too: older scans may already have queued cleaned files.
+    if delivery.is_cleaned_copy(job['path']):
+        return {'success': True, 'outcome': 'already_processed', 'output_path': None,
+                'message': 'Skipped: this file is already cleaned (filename tag or completion record).'}
     try:
         delivery_job = dict(job)
         if config.get('output_mode') == 'replace' and job.get('remote_path') and job.get('kind'):
