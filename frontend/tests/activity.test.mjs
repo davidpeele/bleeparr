@@ -66,3 +66,9 @@ test('resolution requires a later actual completion for the same manager item', 
  assert.equal(resolveActivity([old,{...old,id:2,status:'completed'}])[0].status,'resolved');
  assert.equal(resolveActivity([{...old,item_id:0},{...old,id:2,item_id:0,status:'completed'}])[0].status,'blocked');
 });
+test('hide completed removes only completed jobs unless Completed is chosen as the status', () => {
+ const hide={...activityDefaults,hideCompleted:true};
+ assert.deepEqual(filterActivity(jobs,hide,true).map(j=>j.id),[1,2,4,5]);
+ assert.deepEqual(filterActivity(jobs,{...hide,status:'completed'},true).map(j=>j.id),[3]);
+ assert.equal(activityDefaults.hideCompleted,false);
+});

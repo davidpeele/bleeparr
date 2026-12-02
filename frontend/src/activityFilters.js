@@ -1,4 +1,4 @@
-export const activityDefaults = { search: '', status: '', action: '' };
+export const activityDefaults = { search: '', status: '', action: '', hideCompleted: false };
 export const actionLabels = { retry: 'Retry', review:'Review muting', search: 'Search releases', match: 'Check release match', replace: 'Blocklist & search' };
 export const subtitleReplaceable = ['subtitle_missing','invalid_subtitles','subtitle_language_mismatch','subtitle_language_uncertain','subtitle_coverage_suspect','subtitle_alignment_review'];
 export function jobActions(job, blocklistEnabled, subtitleReplaceEnabled = false) {
@@ -17,7 +17,9 @@ export function jobActions(job, blocklistEnabled, subtitleReplaceEnabled = false
   return actions;
 }
 export function filterActivity(jobs, filters, blocklistEnabled, subtitleReplaceEnabled = false) {
+  // Choosing "Completed" as the status shows them even when they are hidden.
   return jobs.filter(job => (!filters.status || job.status === filters.status)
+    && !(filters.hideCompleted && !filters.status && job.status === 'completed')
     && (!filters.action || jobActions(job, blocklistEnabled, subtitleReplaceEnabled).includes(filters.action))
     && job.title.toLowerCase().includes(filters.search.trim().toLowerCase()));
 }

@@ -13,6 +13,7 @@ export default function Activity({status, states, jobsComponent, busy, action, s
       <label>Search activity<input placeholder="Filter by title…" value={filters.search} onChange={e=>field('search',e.target.value)}/></label>
       <label>Job status<select value={filters.status} onChange={e=>field('status',e.target.value)}><option value="">All statuses</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       <label>Available action<select value={filters.action} onChange={e=>field('action',e.target.value)}><option value="">Any action</option>{Object.entries(actionLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="check"><input type="checkbox" checked={!!filters.hideCompleted} onChange={e=>field('hideCompleted',e.target.checked)}/> Hide completed jobs</label>
       <div className="library-control-footer"><span role="status">{jobs.length} of {status.jobs.length} recent jobs · latest 300 maximum</span><button onClick={()=>setFilters(activityDefaults)}>Reset activity filters</button></div>
     </div>
     {!jobs.length && status.jobs.length ? <div className="empty"><h3>No matching jobs.</h3><p>Change or reset your filters to see more activity.</p></div> : <Jobs jobs={jobs} busy={busy} action={action} setLog={setLog} blocklistEnabled={status.auto_blocklist} subtitleReplaceEnabled={status.auto_replace_subtitles}/>}

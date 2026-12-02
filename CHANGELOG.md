@@ -12,6 +12,7 @@
 - Mark earlier failed, blocked or review attempts in Activity as resolved when the same title later completes.
 - Add a "Profanity Removed" label in Plex to matched cleaned items, alongside the synopsis note.
 - Do not hold a TV episode for title review only because the file's internal title is the episode name.
+- Add a "Hide completed jobs" checkbox to the Activity filters. It is remembered in the browser, and choosing "Completed" as the status still shows them.
 
 ## 3.0.0 — 2026-09-30
 
