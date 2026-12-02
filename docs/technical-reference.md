@@ -160,7 +160,7 @@ The authoritative typed schema is FastAPI's `/openapi.json`. With a Bleeparr tok
 | `/api/library/{kind}`, monitor/queue children | Present library, change Bleeparr monitoring, enqueue manager files. |
 | `/api/monitoring/preview`, `/api/scan` | Preview folder rules without that endpoint queueing, or run a scan. |
 | `/api/discover/{kind}`, `/api/options/{kind}` | Manager catalog lookup, profiles/roots, explicit add. |
-| `/api/status`, `/api/jobs/{id}/log` | Latest 300 jobs, aggregate recent counts, latest 20 events, bounded log tail. |
+| `/api/status`, `/api/jobs/{id}/log` | Latest 300 jobs plus all jobs still needing attention, aggregate counts, latest 20 events, bounded log tail. |
 | Job retry/reprocess/approve-muting | Explicit state changes with current evidence checks. |
 | Job search/replacement-preview/replacement | Invalid-media recovery, guarded again on submission. |
 | `/api/speech-readiness`, `/api/originals` | Read model/archive evidence; POST readiness only while idle. |

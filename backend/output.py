@@ -28,6 +28,18 @@ def matches(path, expected):
         return False
 
 
+def completion_matches(path, expected):
+    """Completion identity survives remounts that change device/inode numbers.
+
+    Queue fingerprints likewise use the path, size and nanosecond mtime.
+    Publication and original recovery continue using the full strict signature.
+    """
+    try:
+        return signature(path)[2:] == expected[2:]
+    except OSError:
+        return False
+
+
 def separate_root(config):
     root = Path(os.getenv('OUTPUT_DIR', str(store.data_dir() / 'cleaned'))).resolve()
     value = config.get('output_directory', '').strip()
@@ -149,11 +161,18 @@ def finish(plan, result, receipt_path):
 def is_processed(path):
     with store.db() as db:
         row = db.execute('SELECT signature FROM processed_outputs WHERE path=?', (str(Path(path).resolve()),)).fetchone()
-    if row and matches(path, json.loads(row['signature'])):
+    if row and completion_matches(path, json.loads(row['signature'])):
         return True
     with store.db() as db:
         legacy = db.execute('SELECT signature FROM legacy_completions WHERE path=?', (str(Path(path).resolve()),)).fetchone()
-    return bool(legacy and matches(path, json.loads(legacy['signature'])))
+    return bool(legacy and completion_matches(path, json.loads(legacy['signature'])))
+
+
+def is_cleaned_copy(path):
+    """Legacy filename markers also prevent cleaning already muted audio again."""
+    tagged = re.search(r'\((?:edited by bleeparr|eddited by bleeparr|profanity removed)\)$',
+                       Path(path).stem.rstrip(), flags=re.I)
+    return bool(tagged) or is_processed(path)
 
 
 def recovery_input(path):

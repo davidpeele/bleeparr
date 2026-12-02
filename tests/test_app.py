@@ -241,3 +241,35 @@ def test_no_matches_can_be_explicitly_retried_but_cannot_search(client):
     assert client.post(f"/api/jobs/{claimed['id']}/search").status_code==404
     assert client.post(f"/api/jobs/{claimed['id']}/retry").status_code==200
     assert store.claim(3)['id']==claimed['id']
+
+
+def test_jobs_needing_attention_stay_visible_beyond_the_latest_300(client):
+    store.enqueue({**job('old-failure'), 'item_id': 7})
+    store.enqueue({**job('old-review'), 'item_id': 8})
+    with store.db() as conn:
+        conn.execute("UPDATE jobs SET status='failed' WHERE fingerprint='old-failure'")
+        conn.execute("UPDATE jobs SET status='review' WHERE fingerprint='old-review'")
+    store.enqueue({**job('later-fix'), 'item_id': 8})
+    with store.db() as conn:
+        conn.execute("UPDATE jobs SET status='completed' WHERE fingerprint='later-fix'")
+        for i in range(305):
+            conn.execute("INSERT INTO jobs(fingerprint,kind,item_id,parent_id,title,path,remote_path,created,updated,identity,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (f'new-{i}', 'sonarr', 1000 + i, 1, 'New', '/media/new.mkv', '/tv/new.mkv', 0, 0, '{}', 'skipped'))
+    shown = {j['fingerprint'] for j in store.jobs()}
+    assert {'old-failure', 'old-review', 'later-fix'} <= shown
+    assert len(shown) == 303
+    assert [j['id'] for j in store.jobs()] == sorted((j['id'] for j in store.jobs()), reverse=True)
+
+
+def test_ignore_keeps_the_job_out_of_scans_until_retried(client):
+    store.enqueue(job('foreign'))
+    jid = store.jobs()[0]['id']
+    assert client.post(f'/api/jobs/{jid}/ignore').status_code == 409  # still queued
+    with store.db() as conn:
+        conn.execute("UPDATE jobs SET status='failed', result=? WHERE id=?", ('{"error_code": "subtitle_language_mismatch"}', jid))
+    assert client.post(f'/api/jobs/{jid}/ignore').status_code == 200
+    ignored = next(j for j in store.jobs() if j['id'] == jid)
+    assert ignored['status'] == 'ignored' and ignored['result']['error_code'] == 'subtitle_language_mismatch'
+    assert store.enqueue(job('foreign')) == 0 and store.claim(3) is None
+    assert client.post(f'/api/jobs/{jid}/retry').status_code == 200
+    assert next(j for j in store.jobs() if j['id'] == jid)['status'] == 'queued'

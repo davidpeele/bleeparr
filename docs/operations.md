@@ -74,7 +74,7 @@ Do not run two versions against the same data directory. Do not delete hidden `.
 | Plex note pending | Indexed exact output paths, library IDs, path mapping, mixed versions, token access. |
 | Notification unknown | SMTP may already have accepted the message before interruption; review before retrying. |
 
-Job logs and artifacts persist; original expiry cleanup does not prune general job history. API history is limited to 300 recent jobs and 20 events. Maintain storage with the app idle and retain publication/audit evidence required to explain current files.
+Job logs and artifacts persist; original expiry cleanup does not prune general job history. API history shows the 300 most recent jobs plus every job that still needs attention (failed, blocked, review, waiting or running), and 20 events. Maintain storage with the app idle and retain publication/audit evidence required to explain current files.
 
 ## Auditing older completions
 

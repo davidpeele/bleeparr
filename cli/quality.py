@@ -35,7 +35,10 @@ def identity(data, duration, expected):
         if normalized(title) and not technical:
             scores = [SequenceMatcher(None, normalized(alias), normalized(title)).ratio() for alias in aliases]
             if max(scores) < .65:
-                problems.append('The internal movie/series title differs from the selected title.')
+                # A TV container's title may be just the episode name. Without
+                # an episode marker it cannot reliably identify the series.
+                if expected.get('season') is None or re.search(r'S\d{1,2}E\d{1,3}', candidate, re.I):
+                    problems.append('The internal movie/series title differs from the selected title.')
             else:
                 report['status'] = 'passed'
             if marker and marker.group(1) and expected.get('year') and expected.get('season') is None:
@@ -51,7 +54,10 @@ def identity(data, duration, expected):
         if abs(duration - float(runtime)) > max(300, float(runtime) * .15):
             problems.append('The runtime differs substantially; this may be another title or a different cut.')
     if report['status'] == 'unavailable':
-        report['warnings'].append('No usable internal title; title identity could not be independently confirmed.')
+        if declared and expected.get('season') is not None:
+            report['warnings'].append('Internal title may be an episode title; series identity could not be independently confirmed.')
+        else:
+            report['warnings'].append('No usable internal title; title identity could not be independently confirmed.')
     if problems:
         raise QualityReview('title_review', 'Download identity needs review. Original retained.',
                             {'title_verification': {**report, 'status': 'review', 'warnings': problems}})

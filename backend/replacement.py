@@ -38,9 +38,20 @@ def history(arr, **filters):
     raise ValueError('Download history is too large or incomplete to safely identify this release')
 
 
+def reason(job):
+    """Return the setting that allows replacing this job's release, or raise."""
+    code = (job.get('result') or {}).get('error_code')
+    if code in service.RETRYABLE_MEDIA:
+        return 'auto_blocklist'
+    if code in service.SUBTITLE_REPLACEABLE:
+        return 'auto_replace_subtitles'
+    raise ValueError('Blocklisting is only available for damaged-media or unusable-subtitle failures, not local processing problems')
+
+
 def prepare(job, config):
-    if job.get('result', {}).get('error_code') != 'invalid_media':
-        raise ValueError('Blocklisting is only available for damaged-media failures, not local processing problems')
+    reason(job)
+    if (job.get('item_id') or 0) <= 0:
+        raise ValueError('This file is not linked to a Sonarr or Radarr item; replace it in the media manager')
     stat = unchanged(job)
     kind = job['kind']
     arr = service.Arr(kind, config)
@@ -94,8 +105,10 @@ def prepare(job, config):
 
 def request(job, config=None):
     config = config or store.settings()
-    if not config.get('auto_blocklist'):
-        raise ValueError('Enable automatic blocklisting in Settings first')
+    setting = reason(job)
+    if not config.get(setting):
+        raise ValueError('Enable automatic blocklisting in Settings first' if setting == 'auto_blocklist'
+                         else 'Enable automatic replacement for unusable subtitles in Settings first')
     plan = prepare(job, config)
     kind, item_id = job['kind'], job['item_id']
     now = time.time()

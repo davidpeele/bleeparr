@@ -10,7 +10,7 @@ DEFAULTS = dict(sonarr_url='', sonarr_api_key='', radarr_url='', radarr_api_key=
                 sonarr_path_from='', sonarr_path_to='', radarr_path_from='', radarr_path_to='',
                 cleanvid_enabled=False, cleanvid_roots='', output_mode='separate', output_directory='', auto_process=False, poll_seconds=300, model='small.en', fallback_model='medium.en',
                 bleeptool='S-M-FSM', cpu_threads=2, max_attempts=3, retry_minutes=60, download_subtitles=True,
-                auto_search=False, auto_blocklist=False, replacement_limit=3, replacement_cooldown_hours=24, swears='damn\nshit\nfuck',
+                auto_search=False, auto_blocklist=False, auto_replace_subtitles=False, opensubtitles_username='', opensubtitles_password='', replacement_limit=3, replacement_cooldown_hours=24, swears='damn\nshit\nfuck',
                 device='cpu', compute_type='int8', plex_enabled=False, plex_url='', plex_token='',
                 plex_libraries=[], plex_path_from='', plex_path_to='', plex_note='(Profanity removed by AI)',
                 plex_series_note_enabled=True, plex_series_note='(Includes episodes with profanity removed)',
@@ -122,7 +122,7 @@ def claim(max_attempts):
 def finish(job, result, config):
     retryable = result.get('error_code') in {'subtitle_missing', 'timeout', 'busy', 'input_changed', 'input_missing', 'interrupted'}
     if result.get('success'):
-        status = {'no_matches_found': 'no_matches', 'skipped_language': 'skipped'}.get(result.get('outcome'), 'completed')
+        status = {'no_matches_found': 'no_matches', 'skipped_language': 'skipped', 'already_processed': 'skipped'}.get(result.get('outcome'), 'completed')
     elif result.get('error_code') in {'output_unwritable','original_storage_full'}:
         status = 'blocked'
     elif result.get('error_code') in {'muting_review','title_review','subtitle_alignment_review'}:
@@ -145,4 +145,11 @@ def finish(job, result, config):
 
 def jobs():
     with db() as conn:
-        return [{**dict(row), 'result': json.loads(row['result']), 'identity':json.loads(row['identity'])} for row in conn.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 300')]
+        # The latest 300 jobs, plus every job still needing attention however old,
+        # plus any later completion of the same title so the UI can mark it resolved.
+        rows = conn.execute('''SELECT * FROM jobs WHERE id IN (SELECT id FROM jobs ORDER BY id DESC LIMIT 300)
+            OR status IN ('failed','review','blocked','retry','queued','running')
+            OR (status='completed' AND item_id>0 AND EXISTS (SELECT 1 FROM jobs older WHERE older.kind=jobs.kind
+                AND older.item_id=jobs.item_id AND older.id<jobs.id AND older.status IN ('failed','review','blocked')))
+            ORDER BY id DESC''')
+        return [{**dict(row), 'result': json.loads(row['result']), 'identity':json.loads(row['identity'])} for row in rows]

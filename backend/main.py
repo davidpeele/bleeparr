@@ -110,8 +110,11 @@ class Settings(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_minutes: int = Field(default=60, ge=1, le=1440)
     download_subtitles: bool = True
+    opensubtitles_username: str = Field(default='', max_length=200)
+    opensubtitles_password: str = Field(default='', max_length=1000)
     auto_search: bool = False
     auto_blocklist: bool = False
+    auto_replace_subtitles: bool = False
     replacement_limit: int = Field(default=3, ge=1, le=10)
     replacement_cooldown_hours: int = Field(default=24, ge=24, le=720)
     swears: str = Field(default='damn\nshit\nfuck', min_length=1, max_length=100000)
@@ -161,13 +164,15 @@ def settings():
     config['plex_token'] = ''
     config['smtp_password_configured'] = bool(config['smtp_password'])
     config['smtp_password'] = ''
+    config['opensubtitles_password_configured'] = bool(config['opensubtitles_password'])
+    config['opensubtitles_password'] = ''
     return config
 
 
 @app.put('/api/settings')
 def save_settings(body: Settings):
     values = body.model_dump(exclude_unset=True)
-    for key in ('sonarr_api_key', 'radarr_api_key', 'plex_token', 'smtp_password'):
+    for key in ('sonarr_api_key', 'radarr_api_key', 'plex_token', 'smtp_password', 'opensubtitles_password'):
         if values.get(key) == '':
             values.pop(key, None)  # blank preserves an existing secret
     merged = {**store.settings(), **values}
@@ -357,7 +362,7 @@ def status():
     with store.db() as conn:
         events = [dict(r) for r in conn.execute('SELECT * FROM events ORDER BY id DESC LIMIT 20')]
         counts = {r['status']: r['n'] for r in conn.execute('SELECT status, count(*) AS n FROM jobs GROUP BY status')}
-    return {'jobs': jobs, 'counts': counts, 'events': events, 'auto_process': store.settings()['auto_process'], 'auto_blocklist': store.settings()['auto_blocklist']}
+    return {'jobs': jobs, 'counts': counts, 'events': events, 'auto_process': store.settings()['auto_process'], 'auto_blocklist': store.settings()['auto_blocklist'], 'auto_replace_subtitles': store.settings()['auto_replace_subtitles']}
 
 
 @app.post('/api/scan')
@@ -368,10 +373,21 @@ def scan():
 @app.post('/api/jobs/{job_id}/retry')
 def retry(job_id: int):
     with store.db() as conn:
-        if not conn.execute("UPDATE jobs SET status='queued', attempts=0, next_try=0 WHERE id=? AND status IN ('failed','retry','blocked','no_matches','review')", (job_id,)).rowcount:
-            raise HTTPException(409, 'Only failed, blocked, review, no-match or waiting jobs can be retried')
+        if not conn.execute("UPDATE jobs SET status='queued', attempts=0, next_try=0 WHERE id=? AND status IN ('failed','retry','blocked','no_matches','review','ignored')", (job_id,)).rowcount:
+            raise HTTPException(409, 'Only failed, blocked, review, no-match, ignored or waiting jobs can be retried')
     service.WAKE.set()
     return {'queued': True}
+
+
+@app.post('/api/jobs/{job_id}/ignore')
+def ignore(job_id: int):
+    # Keep the row (and its result) so scans don't queue the same file again;
+    # Retry undoes it. Nothing is muted or recorded as cleaned.
+    with store.db() as conn:
+        if not conn.execute("UPDATE jobs SET status='ignored', updated=? WHERE id=? AND status IN ('failed','blocked','review','no_matches')", (time.time(), job_id)).rowcount:
+            raise HTTPException(409, 'Only failed, blocked, review or no-match jobs can be ignored')
+    store.event('A job was marked ignored; Retry processes it again.')
+    return {'ignored': True}
 
 
 class MutingApproval(BaseModel):
@@ -434,9 +450,12 @@ def search(job_id: int):
 def replacement_preview(job_id: int):
     from backend import replacement
     job = next((j for j in store.jobs() if j['id'] == job_id), None)
-    if not job or job['status'] != 'failed':
+    if not job or job['status'] not in {'failed', 'review'}:
         raise HTTPException(404, 'Failed job not found')
-    plan = replacement.prepare(job, store.settings())
+    try:
+        plan = replacement.prepare(job, store.settings())
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
     return {'release': plan['release'], 'message': 'Download history matched. No changes made.'}
 
 
@@ -444,9 +463,12 @@ def replacement_preview(job_id: int):
 def replace_release(job_id: int):
     from backend import replacement
     job = next((j for j in store.jobs() if j['id'] == job_id), None)
-    if not job or job['status'] != 'failed':
+    if not job or job['status'] not in {'failed', 'review'}:
         raise HTTPException(404, 'Failed job not found')
-    return replacement.request(job)
+    try:
+        return replacement.request(job)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 @app.get('/api/jobs/{job_id}/log')

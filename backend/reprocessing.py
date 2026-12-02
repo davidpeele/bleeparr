@@ -30,7 +30,7 @@ def preview(job_id):
         return {**result,'reason':selection.audio_skip_reason(file)}
     if not source.is_file():
         return {**result,'reason':'The current manager file is not mounted in Bleeparr.'}
-    if output.is_processed(source) or source.name.lower().endswith(('(profanity removed).mkv','(edited by bleeparr).mkv','(eddited by bleeparr).mkv')):
+    if output.is_cleaned_copy(source):
         return {**result,'reason':'This is an already cleaned copy. Muted audio cannot be restored by processing again. Download a fresh copy in Sonarr/Radarr, then reopen this preview.'}
     stat=source.stat()
     if time.time()-stat.st_mtime<120:

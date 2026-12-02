@@ -105,3 +105,44 @@ def test_interactive_native_search_disabled_gets_one_explicit_search(setup):
     state['download'][1]['data']['releaseSource']='InteractiveSearch'
     replacement.request(job,config)
     assert [x[0] for x in state['posts']]==['history/failed/8','command']
+
+
+@pytest.mark.parametrize('code',sorted(service.SUBTITLE_REPLACEABLE))
+def test_subtitle_failures_need_their_own_setting(setup,code):
+    job,config,state=setup
+    job['result']={'error_code':code}
+    assert replacement.reason(job)=='auto_replace_subtitles'
+    with pytest.raises(ValueError,match='unusable subtitles'):replacement.request(job,config)
+    assert not state['posts']
+    config={**config,'auto_blocklist':False,'auto_replace_subtitles':True}
+    assert 'search requested' in replacement.request(job,config)['message']
+    assert state['posts'][0][0]=='history/failed/8'
+
+
+def test_damaged_media_still_needs_blocklist_setting(setup):
+    job,config,state=setup
+    config={**config,'auto_blocklist':False,'auto_replace_subtitles':True}
+    with pytest.raises(ValueError,match='blocklisting'):replacement.request(job,config)
+    assert not state['posts']
+
+
+def test_unlinked_files_are_refused(setup):
+    job,config,state=setup
+    job['item_id']=0
+    with pytest.raises(ValueError,match='not linked'):replacement.prepare(job,config)
+    assert not state['posts']
+
+
+def test_worker_requests_replacement_for_subtitle_review(setup,monkeypatch):
+    job,config,state=setup
+    calls=[]
+    monkeypatch.setattr(store,'claim',lambda attempts:dict(job))
+    monkeypatch.setattr(service,'run_job',lambda job,config:{'success':False,'error_code':'subtitle_alignment_review'})
+    monkeypatch.setattr(store,'finish',lambda job,result,config:'review')
+    monkeypatch.setattr(store,'settings',lambda:{**config,'auto_blocklist':False,'auto_replace_subtitles':True})
+    monkeypatch.setattr(replacement,'request',lambda job,config:calls.append(job['result']['error_code']))
+    assert service.process_next_job({**config,'auto_search':False})
+    assert calls==['subtitle_alignment_review']
+    monkeypatch.setattr(store,'settings',lambda:{**config,'auto_replace_subtitles':False})
+    assert service.process_next_job({**config,'auto_search':False})
+    assert calls==['subtitle_alignment_review']
