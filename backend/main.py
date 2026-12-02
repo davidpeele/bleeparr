@@ -373,10 +373,21 @@ def scan():
 @app.post('/api/jobs/{job_id}/retry')
 def retry(job_id: int):
     with store.db() as conn:
-        if not conn.execute("UPDATE jobs SET status='queued', attempts=0, next_try=0 WHERE id=? AND status IN ('failed','retry','blocked','no_matches','review')", (job_id,)).rowcount:
-            raise HTTPException(409, 'Only failed, blocked, review, no-match or waiting jobs can be retried')
+        if not conn.execute("UPDATE jobs SET status='queued', attempts=0, next_try=0 WHERE id=? AND status IN ('failed','retry','blocked','no_matches','review','ignored')", (job_id,)).rowcount:
+            raise HTTPException(409, 'Only failed, blocked, review, no-match, ignored or waiting jobs can be retried')
     service.WAKE.set()
     return {'queued': True}
+
+
+@app.post('/api/jobs/{job_id}/ignore')
+def ignore(job_id: int):
+    # Keep the row (and its result) so scans don't queue the same file again;
+    # Retry undoes it. Nothing is muted or recorded as cleaned.
+    with store.db() as conn:
+        if not conn.execute("UPDATE jobs SET status='ignored', updated=? WHERE id=? AND status IN ('failed','blocked','review','no_matches')", (time.time(), job_id)).rowcount:
+            raise HTTPException(409, 'Only failed, blocked, review or no-match jobs can be ignored')
+    store.event('A job was marked ignored; Retry processes it again.')
+    return {'ignored': True}
 
 
 class MutingApproval(BaseModel):

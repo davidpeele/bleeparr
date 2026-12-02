@@ -1,9 +1,9 @@
-export const activityDefaults = { search: '', status: '', action: '', hideCompleted: false };
-export const actionLabels = { retry: 'Retry', review:'Review muting', search: 'Search releases', match: 'Check release match', replace: 'Blocklist & search' };
+export const activityDefaults = { search: '', status: '', action: '', hideCompleted: false, hideIgnored: false };
+export const actionLabels = { retry: 'Retry', review:'Review muting', search: 'Search releases', match: 'Check release match', replace: 'Blocklist & search', ignore: 'Ignore' };
 export const subtitleReplaceable = ['subtitle_missing','invalid_subtitles','subtitle_language_mismatch','subtitle_language_uncertain','subtitle_coverage_suspect','subtitle_alignment_review'];
 export function jobActions(job, blocklistEnabled, subtitleReplaceEnabled = false) {
   const actions = [];
-  if (['failed', 'retry', 'blocked', 'no_matches','review'].includes(job.status)) actions.push('retry');
+  if (['failed', 'retry', 'blocked', 'no_matches','review','ignored'].includes(job.status)) actions.push('retry');
   if (job.status==='review' && job.result?.error_code==='muting_review') actions.push('review');
   if (job.status === 'failed' && job.result?.error_code === 'invalid_media') {
     actions.push('search', 'match');
@@ -14,12 +14,14 @@ export function jobActions(job, blocklistEnabled, subtitleReplaceEnabled = false
     actions.push('match');
     if (subtitleReplaceEnabled) actions.push('replace');
   }
+  if (['failed','blocked','review','no_matches'].includes(job.status)) actions.push('ignore');
   return actions;
 }
 export function filterActivity(jobs, filters, blocklistEnabled, subtitleReplaceEnabled = false) {
   // Choosing "Completed" as the status shows them even when they are hidden.
   return jobs.filter(job => (!filters.status || job.status === filters.status)
     && !(filters.hideCompleted && !filters.status && job.status === 'completed')
+    && !(filters.hideIgnored && !filters.status && job.status === 'ignored')
     && (!filters.action || jobActions(job, blocklistEnabled, subtitleReplaceEnabled).includes(filters.action))
     && job.title.toLowerCase().includes(filters.search.trim().toLowerCase()));
 }

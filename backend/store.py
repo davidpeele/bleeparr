@@ -145,4 +145,11 @@ def finish(job, result, config):
 
 def jobs():
     with db() as conn:
-        return [{**dict(row), 'result': json.loads(row['result']), 'identity':json.loads(row['identity'])} for row in conn.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 300')]
+        # The latest 300 jobs, plus every job still needing attention however old,
+        # plus any later completion of the same title so the UI can mark it resolved.
+        rows = conn.execute('''SELECT * FROM jobs WHERE id IN (SELECT id FROM jobs ORDER BY id DESC LIMIT 300)
+            OR status IN ('failed','review','blocked','retry','queued','running')
+            OR (status='completed' AND item_id>0 AND EXISTS (SELECT 1 FROM jobs older WHERE older.kind=jobs.kind
+                AND older.item_id=jobs.item_id AND older.id<jobs.id AND older.status IN ('failed','review','blocked')))
+            ORDER BY id DESC''')
+        return [{**dict(row), 'result': json.loads(row['result']), 'identity':json.loads(row['identity'])} for row in rows]

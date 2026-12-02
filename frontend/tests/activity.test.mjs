@@ -12,18 +12,18 @@ test('actions match job status and blocklist setting',()=>{
  assert.equal(filterActivity(jobs,{...activityDefaults,action:'replace'},false).length,0);
  assert.equal(filterActivity(jobs,{...activityDefaults,action:'replace'},true).length,1);
  assert.deepEqual(jobActions(jobs[4],true),[]);
- assert.deepEqual(jobActions(jobs[1],true),['retry']);
+ assert.deepEqual(jobActions(jobs[1],true),['retry','ignore']);
 });
 test('review only offers approval for broad muting, never replacement searches',()=>{
  const muting={title:'Example',status:'review',result:{error_code:'muting_review'}};
  const timing={...muting,result:{error_code:'subtitle_alignment_review'}};
- assert.deepEqual(jobActions(muting,true),['retry','review']);
- assert.deepEqual(jobActions(timing,true),['retry']);
+ assert.deepEqual(jobActions(muting,true),['retry','review','ignore']);
+ assert.deepEqual(jobActions(timing,true),['retry','ignore']);
  assert.deepEqual(filterActivity([muting,timing],{...activityDefaults,action:'review'},true),[muting]);
 });
 test('no matches is retryable and never offers replacement actions', () => {
  const entry={status:'no_matches',title:'Example',result:{outcome:'no_matches_found'}};
- assert.deepEqual(jobActions(entry,true),['retry']);
+ assert.deepEqual(jobActions(entry,true),['retry','ignore']);
  assert.deepEqual(filterActivity([entry],{search:'',status:'no_matches',action:'retry'},true),[entry]);
 });
 test('skips and speech failures never offer replacement actions', () => {
@@ -31,17 +31,17 @@ test('skips and speech failures never offer replacement actions', () => {
  assert.deepEqual(jobActions(skipped,true),[]);
  assert.deepEqual(filterActivity([skipped],{...activityDefaults,status:'skipped'},true),[skipped]);
  for (const error_code of ['speech_model','speech_model_missing','speech_unresolved','subtitle_language_mismatch','subtitle_coverage_suspect']) {
-  assert.deepEqual(jobActions({status:'failed',result:{error_code}},true),['retry']);
+  assert.deepEqual(jobActions({status:'failed',result:{error_code}},true),['retry','ignore']);
  }
 });
 test('subtitle failures on manager files offer match, and replace only when enabled', () => {
  const failed={title:'Bad Monkey',status:'failed',kind:'sonarr',item_id:12,result:{error_code:'subtitle_language_mismatch'}};
  const review={...failed,status:'review',result:{error_code:'subtitle_alignment_review'}};
- assert.deepEqual(jobActions(failed,false,false),['retry','match']);
- assert.deepEqual(jobActions(failed,false,true),['retry','match','replace']);
- assert.deepEqual(jobActions(review,false,true),['retry','match','replace']);
- assert.deepEqual(jobActions({...failed,item_id:0},true,true),['retry']);
- assert.deepEqual(jobActions({...failed,kind:undefined},true,true),['retry']);
+ assert.deepEqual(jobActions(failed,false,false),['retry','match','ignore']);
+ assert.deepEqual(jobActions(failed,false,true),['retry','match','replace','ignore']);
+ assert.deepEqual(jobActions(review,false,true),['retry','match','replace','ignore']);
+ assert.deepEqual(jobActions({...failed,item_id:0},true,true),['retry','ignore']);
+ assert.deepEqual(jobActions({...failed,kind:undefined},true,true),['retry','ignore']);
  assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},true,false),[]);
  assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},false,true),[failed]);
 });
@@ -71,4 +71,13 @@ test('hide completed removes only completed jobs unless Completed is chosen as t
  assert.deepEqual(filterActivity(jobs,hide,true).map(j=>j.id),[1,2,4,5]);
  assert.deepEqual(filterActivity(jobs,{...hide,status:'completed'},true).map(j=>j.id),[3]);
  assert.equal(activityDefaults.hideCompleted,false);
+});
+test('ignore is offered for jobs needing attention, is undone by retry, and can be hidden', () => {
+ const ignored={id:9,title:'Foreign film',status:'ignored',result:{error_code:'subtitle_language_mismatch'}};
+ assert.deepEqual(jobActions(ignored,true),['retry']);
+ assert.deepEqual(jobActions({...ignored,status:'running'},true),[]);
+ const hide={...activityDefaults,hideIgnored:true};
+ assert.deepEqual(filterActivity([...jobs,ignored],hide,true).map(j=>j.id),[1,2,3,4,5]);
+ assert.deepEqual(filterActivity([...jobs,ignored],{...hide,status:'ignored'},true),[ignored]);
+ assert.deepEqual(filterActivity([...jobs,ignored],{...activityDefaults,action:'ignore'},true).map(j=>j.id),[1,2]);
 });

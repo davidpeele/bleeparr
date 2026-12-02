@@ -13,6 +13,8 @@
 - Add a "Profanity Removed" label in Plex to matched cleaned items, alongside the synopsis note.
 - Do not hold a TV episode for title review only because the file's internal title is the episode name.
 - Add a "Hide completed jobs" checkbox to the Activity filters. It is remembered in the browser, and choosing "Completed" as the status still shows them.
+- Activity now always shows failed, blocked, review, waiting and running jobs, however old, instead of only the latest 300 jobs. A later completion of the same title is included so fixed failures still show as resolved.
+- Add an "Ignore" action for failed, blocked, review and no-match jobs, with a "Hide ignored jobs" filter. Ignored files are not queued again by scans and are not counted as cleaned; Retry undoes it.
 
 ## 3.0.0 — 2026-09-30
 
