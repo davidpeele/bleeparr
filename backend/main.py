@@ -110,6 +110,8 @@ class Settings(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_minutes: int = Field(default=60, ge=1, le=1440)
     download_subtitles: bool = True
+    opensubtitles_username: str = Field(default='', max_length=200)
+    opensubtitles_password: str = Field(default='', max_length=1000)
     auto_search: bool = False
     auto_blocklist: bool = False
     auto_replace_subtitles: bool = False
@@ -162,13 +164,15 @@ def settings():
     config['plex_token'] = ''
     config['smtp_password_configured'] = bool(config['smtp_password'])
     config['smtp_password'] = ''
+    config['opensubtitles_password_configured'] = bool(config['opensubtitles_password'])
+    config['opensubtitles_password'] = ''
     return config
 
 
 @app.put('/api/settings')
 def save_settings(body: Settings):
     values = body.model_dump(exclude_unset=True)
-    for key in ('sonarr_api_key', 'radarr_api_key', 'plex_token', 'smtp_password'):
+    for key in ('sonarr_api_key', 'radarr_api_key', 'plex_token', 'smtp_password', 'opensubtitles_password'):
         if values.get(key) == '':
             values.pop(key, None)  # blank preserves an existing secret
     merged = {**store.settings(), **values}

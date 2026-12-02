@@ -285,3 +285,49 @@ def test_provider_search_writes_count_only_report(tmp_path, monkeypatch):
     assert subtitle_search.download_candidates('Example.S01E03.mkv', 'en', tmp_path) == []
     report = json.loads((tmp_path / 'search-report.json').read_text())
     assert report['listed'] == {'example': 3} and report['download_failures'] == report['matched']
+
+
+def test_opensubtitles_password_is_hidden_and_passed_only_through_environment(client, tmp_path, monkeypatch):
+    from backend import service, store
+    assert client.put('/api/settings', json={'opensubtitles_username': 'viewer', 'opensubtitles_password': 'secret'}).status_code == 200
+    data = client.get('/api/settings').json()
+    assert data['opensubtitles_username'] == 'viewer'
+    assert data['opensubtitles_password'] == '' and data['opensubtitles_password_configured']
+    client.put('/api/settings', json={'opensubtitles_password': ''})
+    assert store.settings()['opensubtitles_password'] == 'secret'
+    video = tmp_path / 'media' / 'Example.mkv'
+    video.parent.mkdir()
+    video.write_bytes(b'original')
+    monkeypatch.setenv('OUTPUT_DIR', str(tmp_path / 'cleaned'))
+    launches = []
+    def launch(command, **kwargs):
+        launches.append((command, kwargs))
+        Path(command[command.index('--result-json') + 1]).write_text(json.dumps({'success': False, 'error_code': 'subtitle_missing'}))
+        return SimpleNamespace(poll=lambda: 1, returncode=1)
+    monkeypatch.setattr(service.subprocess, 'Popen', launch)
+    service.run_job({**job(), 'id': 1, 'path': str(video), 'identity': {'title': 'Example'}}, store.settings())
+    command, kwargs = launches[0]
+    assert 'secret' not in ' '.join(command)
+    assert kwargs['env']['OPENSUBTITLES_USERNAME'] == 'viewer' and kwargs['env']['OPENSUBTITLES_PASSWORD'] == 'secret'
+
+
+def test_provider_pool_receives_opensubtitles_account(tmp_path, monkeypatch):
+    subliminal = pytest.importorskip('subliminal')
+    from subliminal.core import ProviderPool
+    monkeypatch.setattr(subtitle_search, 'search_video', lambda *args: subtitle_search.Path('x'))
+    monkeypatch.setattr(subliminal.region, 'configure', lambda *args: None)
+    seen = {}
+    original = ProviderPool.__init__
+    def init(self, *args, **kwargs):
+        seen.update(kwargs.get('provider_configs') or {})
+        original(self, *args, **kwargs)
+    monkeypatch.setattr(ProviderPool, '__init__', init)
+    monkeypatch.setattr(ProviderPool, 'list_subtitles', lambda *args: [])
+    monkeypatch.delenv('OPENSUBTITLES_USERNAME', raising=False)
+    subtitle_search.download_candidates('Example.S01E03.mkv', 'en', tmp_path / 'a')
+    assert seen == {}
+    monkeypatch.setenv('OPENSUBTITLES_USERNAME', 'viewer')
+    monkeypatch.setenv('OPENSUBTITLES_PASSWORD', 'secret')
+    subtitle_search.download_candidates('Example.S01E03.mkv', 'en', tmp_path / 'b')
+    assert seen == {'opensubtitlescom': {'username': 'viewer', 'password': 'secret'}}
+    assert json.loads((tmp_path / 'b' / 'search-report.json').read_text())['opensubtitles_account'] is True

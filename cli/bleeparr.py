@@ -344,7 +344,9 @@ def search_summary(path):
     if failed:
         text += f'; providers with errors: {", ".join(failed)}'
     if 'opensubtitlescom' in failed or (failures and 'opensubtitlescom' in listed):
-        text += '. OpenSubtitles.com needs an account to download subtitles'
+        text += ('. OpenSubtitles.com rejected the saved account; check the username and password in Settings'
+                 if report.get('opensubtitles_account') else
+                 '. OpenSubtitles.com needs an account to download subtitles; add one in Settings')
     return text + '.'
 
 

@@ -282,7 +282,10 @@ def run_job(job, config):
         command += ['--muting-approval', previous['approved_review_token']]
     with (job_dir / 'worker.log').open('w') as log:
         memory_before = oom_kills()
-        process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
+        # Provider credentials travel in the environment, never on the command line or in logs.
+        env = {**os.environ, 'OPENSUBTITLES_USERNAME': config.get('opensubtitles_username', ''),
+               'OPENSUBTITLES_PASSWORD': config.get('opensubtitles_password', '')}
+        process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True, env=env)
         deadline = time.monotonic() + int(os.getenv('JOB_TIMEOUT_SECONDS', '18000'))
         while process.poll() is None:
             if STOP.wait(.5) or time.monotonic() >= deadline:

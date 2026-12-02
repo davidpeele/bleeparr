@@ -1,5 +1,6 @@
 """Bounded provider discovery; release similarity ranks candidates, speech verifies them."""
 import json
+import os
 from pathlib import Path
 import re
 
@@ -68,6 +69,15 @@ def candidate_rank(subtitle, video):
     return sum(weights.get(match, 1) for match in matches), sorted(matches)
 
 
+def provider_configs():
+    """OpenSubtitles.com lists anonymously but only downloads with an account."""
+    username = os.environ.get('OPENSUBTITLES_USERNAME', '').strip()
+    password = os.environ.get('OPENSUBTITLES_PASSWORD', '')
+    if username and password:
+        return {'opensubtitlescom': {'username': username, 'password': password}}
+    return {}
+
+
 def download_candidates(filename, language, destination, identity=None):
     from babelfish import Language
     from subliminal import region
@@ -89,7 +99,9 @@ def download_candidates(filename, language, destination, identity=None):
         pending = destination / 'search-report.tmp'
         pending.write_text(json.dumps(report), encoding='utf-8')
         pending.replace(destination / 'search-report.json')
-    with ProviderPool() as pool:
+    configs = provider_configs()
+    report['opensubtitles_account'] = bool(configs)
+    with ProviderPool(provider_configs=configs) as pool:
         ranked = []
         for subtitle in pool.list_subtitles(video, {wanted}):
             if subtitle.language != wanted:
