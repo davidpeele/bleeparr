@@ -17,6 +17,9 @@ WAKE = threading.Event()
 INFERENCE_LOCK = threading.Lock()
 SCAN_LOCK = threading.Lock()
 RETRYABLE_MEDIA = {'invalid_media'}
+# Subtitle failures a different release (usually with better subtitles) can fix.
+SUBTITLE_REPLACEABLE = {'subtitle_missing', 'invalid_subtitles', 'subtitle_language_mismatch',
+                        'subtitle_language_uncertain', 'subtitle_coverage_suspect', 'subtitle_alignment_review'}
 
 
 class Arr:
@@ -344,6 +347,14 @@ def process_next_job(config):
             status = store.finish(job, result, config)
             recovery_config = store.settings()
             if status == 'failed' and recovery_config.get('auto_blocklist') and result.get('error_code') in RETRYABLE_MEDIA:
+                try:
+                    from backend import replacement
+                    replacement.request({**job, 'result': result}, recovery_config)
+                except ValueError as exc:
+                    store.event(f"{job['title']}: automatic replacement skipped: {exc}")
+            elif (status in {'failed', 'review'} and recovery_config.get('auto_replace_subtitles')
+                  and result.get('error_code') in SUBTITLE_REPLACEABLE and (job.get('item_id') or 0) > 0):
+                store.event(f"{job['title']}: no usable subtitles ({result['error_code']}); requesting a replacement release.")
                 try:
                     from backend import replacement
                     replacement.request({**job, 'result': result}, recovery_config)

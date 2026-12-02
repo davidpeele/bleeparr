@@ -34,3 +34,14 @@ test('skips and speech failures never offer replacement actions', () => {
   assert.deepEqual(jobActions({status:'failed',result:{error_code}},true),['retry']);
  }
 });
+test('subtitle failures on manager files offer match, and replace only when enabled', () => {
+ const failed={title:'Bad Monkey',status:'failed',kind:'sonarr',item_id:12,result:{error_code:'subtitle_language_mismatch'}};
+ const review={...failed,status:'review',result:{error_code:'subtitle_alignment_review'}};
+ assert.deepEqual(jobActions(failed,false,false),['retry','match']);
+ assert.deepEqual(jobActions(failed,false,true),['retry','match','replace']);
+ assert.deepEqual(jobActions(review,false,true),['retry','match','replace']);
+ assert.deepEqual(jobActions({...failed,item_id:0},true,true),['retry']);
+ assert.deepEqual(jobActions({...failed,kind:undefined},true,true),['retry']);
+ assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},true,false),[]);
+ assert.deepEqual(filterActivity([failed],{...activityDefaults,action:'replace'},false,true),[failed]);
+});

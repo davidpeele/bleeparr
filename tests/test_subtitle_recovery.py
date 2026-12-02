@@ -130,8 +130,52 @@ def test_exhaustion_reports_rejections_and_keeps_original(tmp_path, monkeypatch)
     write_subs(Path(args.input).with_suffix('.srt'), [(1, 10)], 'Hello')
     with pytest.raises(cli.ProcessingError) as caught:
         cli.select_subtitle(args, {'streams': []}, scratch, 1, 20)
-    assert len(caught.value.details['subtitle_attempts']) == 2
+    attempts = caught.value.details['subtitle_attempts']
+    assert [a['status'] for a in attempts] == ['rejected', 'rejected', 'none_found', 'skipped']
+    assert [a['subtitle_source'] for a in attempts[2:]] == ['embedded', 'provider_search']
     assert Path(args.input).read_bytes() == b'original'
+
+
+def test_empty_online_search_is_recorded_and_logged(tmp_path, monkeypatch, capsys):
+    args, scratch = setup(tmp_path, '--no-embedded-subs')
+    args.no_download_subs = False
+    def empty(command, timeout):
+        destination = Path(command[command.index('--download-subtitle-candidates') + 3])
+        destination.mkdir()
+        (destination / 'candidates.json').write_text('[]')
+    monkeypatch.setattr(cli, 'run', empty)
+    with pytest.raises(cli.ProcessingError) as caught:
+        cli.select_subtitle(args, {'streams': []}, scratch, 1, 20)
+    assert caught.value.code == 'subtitle_missing'
+    assert [a['status'] for a in caught.value.details['subtitle_attempts']] == ['no_results']
+    assert 'Online subtitle search found 0 matching candidate(s)' in capsys.readouterr().out
+
+
+def test_failed_online_search_is_not_also_reported_as_no_results(tmp_path, monkeypatch):
+    args, scratch = setup(tmp_path, '--no-embedded-subs')
+    args.no_download_subs = False
+    def broken(command, timeout):
+        raise cli.ProcessingError('processing', 'Provider error')
+    monkeypatch.setattr(cli, 'run', broken)
+    with pytest.raises(cli.ProcessingError) as caught:
+        cli.select_subtitle(args, {'streams': []}, scratch, 1, 20)
+    assert [a['status'] for a in caught.value.details['subtitle_attempts']] == ['failed']
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig', 'utf-16', 'cp1252'])
+def test_common_subtitle_encodings_are_readable(tmp_path, encoding):
+    text = '1\n00:00:01,000 --> 00:00:02,000\nCafé déjà vu\n'
+    path = tmp_path / 'example.srt'
+    path.write_bytes(text.encode(encoding))
+    assert cli.read_subtitles(path, 20)[0].content == 'Café déjà vu'
+
+
+def test_undecodable_subtitle_is_still_invalid(tmp_path):
+    path = tmp_path / 'example.srt'
+    path.write_bytes(b'1\n00:00:01,000 --> 00:00:02,000\n\x81\x8d\x8f\n')
+    with pytest.raises(cli.ProcessingError) as caught:
+        cli.read_subtitles(path, 20)
+    assert caught.value.code == 'invalid_subtitles'
 
 
 def test_provider_identity_and_release_ranking():
@@ -191,3 +235,53 @@ def test_settings_and_worker_keep_discovery_identity_independent_of_title_guard(
     command = commands[0]
     assert '--no-download-subs' in command and '--expected-identity' not in command
     assert json.loads(command[command.index('--subtitle-identity') + 1]) == identity
+
+
+def test_replacement_endpoints_accept_subtitle_review_and_report_conflicts(client):
+    from backend import store
+    assert client.get('/api/settings').json()['auto_replace_subtitles'] is False
+    assert client.get('/api/status').json()['auto_replace_subtitles'] is False
+    assert client.put('/api/settings', json={'auto_replace_subtitles': True}).status_code == 200
+    assert client.get('/api/status').json()['auto_replace_subtitles'] is True
+    store.enqueue(job())
+    claimed = store.claim(3)
+    assert store.finish(claimed, {'success': False, 'error_code': 'subtitle_alignment_review'}, store.settings()) == 'review'
+    # The file does not exist, so the safety checks refuse with a readable reason.
+    preview = client.get(f"/api/jobs/{claimed['id']}/replacement-preview")
+    assert preview.status_code == 409 and 'changed or disappeared' in preview.json()['detail']
+    assert client.post(f"/api/jobs/{claimed['id']}/replacement").status_code == 409
+
+
+def test_search_report_explains_empty_results(tmp_path, monkeypatch, capsys):
+    args, scratch = setup(tmp_path, '--no-embedded-subs')
+    args.no_download_subs = False
+    def listed_only(command, timeout):
+        destination = Path(command[command.index('--download-subtitle-candidates') + 3])
+        destination.mkdir()
+        (destination / 'candidates.json').write_text('[]')
+        (destination / 'search-report.json').write_text(json.dumps(dict(
+            listed={'opensubtitlescom': 3, 'podnapisi': 1}, matched=2, download_failures=2,
+            failed_providers=['opensubtitlescom'])))
+    monkeypatch.setattr(cli, 'run', listed_only)
+    with pytest.raises(cli.ProcessingError) as caught:
+        cli.select_subtitle(args, {'streams': []}, scratch, 1, 20)
+    error = caught.value.details['subtitle_attempts'][0]['error']
+    assert '4 subtitle(s) listed' in error and '2 matched' in error and 'needs an account' in error
+    assert 'Online subtitle search details:' in capsys.readouterr().out
+
+
+def test_provider_search_writes_count_only_report(tmp_path, monkeypatch):
+    subliminal = pytest.importorskip('subliminal')
+    from babelfish import Language
+    from subliminal.core import ProviderPool
+    video = subtitle_search.search_video('Example.S01E03.mkv', {})
+    monkeypatch.setattr(subtitle_search, 'search_video', lambda *args: video)
+    subtitles = [SimpleNamespace(provider_name='example', id=str(i), language=Language('eng'), text=None,
+        get_matches=lambda video: {'series', 'season', 'episode'} if i else {'series'}, foreign_only=False)
+        for i in range(3)]
+    monkeypatch.setattr(ProviderPool, 'list_subtitles', lambda *args: subtitles)
+    monkeypatch.setattr(ProviderPool, 'download_subtitle', Mock(return_value=False))
+    monkeypatch.setattr(subliminal.region, 'configure', lambda *args: None)
+    assert subtitle_search.download_candidates('Example.S01E03.mkv', 'en', tmp_path) == []
+    report = json.loads((tmp_path / 'search-report.json').read_text())
+    assert report['listed'] == {'example': 3} and report['download_failures'] == report['matched']

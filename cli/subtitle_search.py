@@ -81,17 +81,29 @@ def download_candidates(filename, language, destination, identity=None):
     wanted = Language.fromalpha2(language) if len(language) == 2 else Language(language)
     entries = []
     manifest.write_text('[]', encoding='utf-8')
+    # Counts only (never provider text) so the log can explain an empty result.
+    report = dict(listed={}, matched=0, downloaded=0, download_failures=0, failed_providers=[])
+    def publish_report(pool):
+        report['providers'] = sorted(pool.providers)
+        report['failed_providers'] = sorted(getattr(pool, 'discarded_providers', set()))
+        pending = destination / 'search-report.tmp'
+        pending.write_text(json.dumps(report), encoding='utf-8')
+        pending.replace(destination / 'search-report.json')
     with ProviderPool() as pool:
         ranked = []
         for subtitle in pool.list_subtitles(video, {wanted}):
             if subtitle.language != wanted:
                 continue
+            name = str(subtitle.provider_name)
+            report['listed'][name] = report['listed'].get(name, 0) + 1
             try:
                 rank = candidate_rank(subtitle, video)
             except Exception:
                 continue  # One broken provider's metadata must not abort other results.
             if rank is not None:
                 ranked.append((rank[0], rank[1], subtitle))
+        report['matched'] = len(ranked)
+        publish_report(pool)
         seen = set()
         attempts = 0
         for score, matches, subtitle in sorted(ranked, key=lambda item: -item[0]):
@@ -103,6 +115,8 @@ def download_candidates(filename, language, destination, identity=None):
             if attempts > MAX_DOWNLOADS:
                 break
             if not pool.download_subtitle(subtitle) or not subtitle.text:
+                report['download_failures'] += 1
+                publish_report(pool)
                 continue
             name = f'candidate-{len(entries)}.srt'
             (destination / name).write_text(subtitle.text, encoding='utf-8')
@@ -114,4 +128,7 @@ def download_candidates(filename, language, destination, identity=None):
             pending = manifest.with_suffix('.tmp')
             pending.write_text(json.dumps(entries), encoding='utf-8')
             pending.replace(manifest)
+            report['downloaded'] = len(entries)
+            publish_report(pool)
+        publish_report(pool)
     return entries

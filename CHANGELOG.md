@@ -4,6 +4,9 @@
 
 - Recover automatically from rejected subtitle language, coverage and timing by trying other sidecars, embedded tracks, and up to five ranked Subliminal results. Use canonical manager identity and release details; require downloaded candidates to match sampled speech before processing.
 - Add an online subtitle search setting and show candidate decisions in Activity. Preserve selected extracted/downloaded subtitles for original retention.
+- Record every subtitle source in the candidate list, including when a video has no embedded text track, when online search is off, and when it finds nothing. The log now explains an empty online search with per-provider counts and notes when OpenSubtitles.com needs an account to download.
+- Read subtitles saved as UTF-16 (with a byte-order mark) or Windows-1252 as well as UTF-8; the language check still runs afterwards.
+- Add an opt-in "Also replace releases whose subtitles are unusable" setting. When every subtitle candidate fails, Bleeparr applies the same history checks, cooldown and 30-day limit as damaged-file recovery and asks Sonarr or Radarr for a different release. Activity offers "Check release match" for these failures, and "Blocklist & search" when the setting is on.
 
 ## 3.0.0 — 2026-09-30
 

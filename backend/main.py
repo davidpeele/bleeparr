@@ -112,6 +112,7 @@ class Settings(BaseModel):
     download_subtitles: bool = True
     auto_search: bool = False
     auto_blocklist: bool = False
+    auto_replace_subtitles: bool = False
     replacement_limit: int = Field(default=3, ge=1, le=10)
     replacement_cooldown_hours: int = Field(default=24, ge=24, le=720)
     swears: str = Field(default='damn\nshit\nfuck', min_length=1, max_length=100000)
@@ -357,7 +358,7 @@ def status():
     with store.db() as conn:
         events = [dict(r) for r in conn.execute('SELECT * FROM events ORDER BY id DESC LIMIT 20')]
         counts = {r['status']: r['n'] for r in conn.execute('SELECT status, count(*) AS n FROM jobs GROUP BY status')}
-    return {'jobs': jobs, 'counts': counts, 'events': events, 'auto_process': store.settings()['auto_process'], 'auto_blocklist': store.settings()['auto_blocklist']}
+    return {'jobs': jobs, 'counts': counts, 'events': events, 'auto_process': store.settings()['auto_process'], 'auto_blocklist': store.settings()['auto_blocklist'], 'auto_replace_subtitles': store.settings()['auto_replace_subtitles']}
 
 
 @app.post('/api/scan')
@@ -434,9 +435,12 @@ def search(job_id: int):
 def replacement_preview(job_id: int):
     from backend import replacement
     job = next((j for j in store.jobs() if j['id'] == job_id), None)
-    if not job or job['status'] != 'failed':
+    if not job or job['status'] not in {'failed', 'review'}:
         raise HTTPException(404, 'Failed job not found')
-    plan = replacement.prepare(job, store.settings())
+    try:
+        plan = replacement.prepare(job, store.settings())
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
     return {'release': plan['release'], 'message': 'Download history matched. No changes made.'}
 
 
@@ -444,9 +448,12 @@ def replacement_preview(job_id: int):
 def replace_release(job_id: int):
     from backend import replacement
     job = next((j for j in store.jobs() if j['id'] == job_id), None)
-    if not job or job['status'] != 'failed':
+    if not job or job['status'] not in {'failed', 'review'}:
         raise HTTPException(404, 'Failed job not found')
-    return replacement.request(job)
+    try:
+        return replacement.request(job)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 @app.get('/api/jobs/{job_id}/log')

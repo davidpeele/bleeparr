@@ -114,12 +114,28 @@ def load_swears(path):
     return {' '.join(tokens(word)) for word in words}
 
 
+def decode_subtitle(raw):
+    """Decode SRT bytes as UTF-8, BOM-marked UTF-16, or Windows-1252.
+
+    Decoding only makes the text readable; the language check still decides
+    whether the subtitle is usable.
+    """
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        return raw.decode('utf-16')
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        pass
+    # Strict: bytes undefined in Windows-1252 still mean an unreadable file.
+    return raw.decode('cp1252')
+
+
 def read_subtitles(path, duration):
     import srt
     try:
-        subtitles = list(srt.parse(Path(path).read_text(encoding='utf-8-sig')))
+        subtitles = list(srt.parse(decode_subtitle(Path(path).read_bytes())))
     except (OSError, UnicodeError, srt.SRTParseError, ValueError) as exc:
-        raise ProcessingError('invalid_subtitles', 'Subtitle file must be readable UTF-8 SRT') from exc
+        raise ProcessingError('invalid_subtitles', 'Subtitle file must be readable SRT text (UTF-8, UTF-16 or Windows-1252)') from exc
     if not subtitles:
         raise ProcessingError('invalid_subtitles', 'Subtitle file contains no cues')
     for sub in subtitles:
@@ -253,11 +269,17 @@ def subtitle_candidates(args, data, scratch, search_events):
             yield path, dict(subtitle_source='sidecar', subtitle_declared_language=declared_language(path), subtitle_stream_index=None)
     if args.dry_run:
         return  # Extraction, downloads and speech are disabled in dry runs.
-    if not args.no_embedded_subs:
+    if args.no_embedded_subs:
+        print('Embedded subtitles skipped: turned off', flush=True)
+    else:
         streams = [s for s in data['streams'] if s['codec_type'] == 'subtitle'
                    and s.get('codec_name') in {'subrip', 'ass', 'ssa', 'mov_text', 'webvtt'}
                    and s.get('tags', {}).get('language', '').lower() in language_codes(args.subtitle_lang)
                    and not s.get('disposition', {}).get('forced', 0)]
+        if not streams:
+            search_events.append(dict(subtitle_source='embedded', status='none_found',
+                                      error=f'The video has no embedded full-text subtitle track labelled {args.subtitle_lang}.'))
+            print(f'No embedded full-text subtitle track labelled {args.subtitle_lang}', flush=True)
         for stream in sorted(streams, key=lambda s: (-s.get('disposition', {}).get('default', 0), s['index'])):
             dest = scratch / f"embedded-{stream['index']}.srt"
             try:
@@ -267,7 +289,11 @@ def subtitle_candidates(args, data, scratch, search_events):
             except ProcessingError as exc:
                 if exc.code != 'processing':
                     raise
-    if not args.no_download_subs:
+    if args.no_download_subs:
+        search_events.append(dict(subtitle_source='provider_search', status='skipped',
+                                  error='Online subtitle search is turned off in Settings.'))
+        print('Online subtitle search skipped: turned off in Settings', flush=True)
+    else:
         # One bounded subprocess searches and downloads ranked alternatives.
         destination = scratch / 'subtitle-search'
         identity = getattr(args, 'subtitle_identity', None) or getattr(args, 'expected_identity', None) or '{}'
@@ -281,8 +307,16 @@ def subtitle_candidates(args, data, scratch, search_events):
                                       error_code=exc.code, error='Subtitle provider search failed or timed out.'))
             print(f'Subtitle search failed ({exc.code})', file=sys.stderr)
         manifest = destination / 'candidates.json'
-        if manifest.is_file():
-            entries = json.loads(manifest.read_text(encoding='utf-8'))
+        entries = json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else []
+        failed = any(e.get('subtitle_source') == 'provider_search' and e.get('status') == 'failed' for e in search_events)
+        print(f'Online subtitle search found {len(entries)} matching candidate(s)', flush=True)
+        summary = search_summary(destination / 'search-report.json')
+        if summary:
+            print(f'Online subtitle search details: {summary}', flush=True)
+        if not entries and not failed:
+            search_events.append(dict(subtitle_source='provider_search', status='no_results',
+                                      error=summary or 'Online subtitle providers returned no candidates matching this title and episode.'))
+        if entries:
             for entry in entries[:5]:
                 # Only our numbered files may be read; provider text is untrusted.
                 name = entry.pop('file')
@@ -292,6 +326,26 @@ def subtitle_candidates(args, data, scratch, search_events):
                 if path.is_file() and path.stat().st_size:
                     yield path, dict(subtitle_source='downloaded', subtitle_declared_language=args.subtitle_lang,
                                      subtitle_stream_index=None, **entry)
+
+
+def search_summary(path):
+    """Explain an online search from its count-only report, or return ''."""
+    try:
+        report = json.loads(path.read_text(encoding='utf-8'))
+        listed = {str(k): int(v) for k, v in report.get('listed', {}).items()}
+        matched, failures = int(report.get('matched', 0)), int(report.get('download_failures', 0))
+        failed = [str(name) for name in report.get('failed_providers', [])]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ''
+    found = ', '.join(f'{name} {count}' for name, count in sorted(listed.items())) or 'none'
+    text = f'{sum(listed.values())} subtitle(s) listed in the requested language ({found}); {matched} matched this title and episode/year'
+    if failures:
+        text += f'; {failures} download(s) failed'
+    if failed:
+        text += f'; providers with errors: {", ".join(failed)}'
+    if 'opensubtitlescom' in failed or (failures and 'opensubtitlescom' in listed):
+        text += '. OpenSubtitles.com needs an account to download subtitles'
+    return text + '.'
 
 
 def resolve_subtitle(args, data, scratch):
